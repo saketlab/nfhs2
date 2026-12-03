@@ -4,50 +4,36 @@
 \alias{nfhs2_domain}
 \title{Get a pre-selected variable set for a research domain}
 \usage{
-nfhs2_domain(con, domain, decode = TRUE)
+nfhs2_domain(con, domain, decode = FALSE)
 }
 \arguments{
 \item{con}{Connection from \code{\link[=nfhs2_connect]{nfhs2_connect()}}.}
 
-\item{domain}{One of \code{\link[=nfhs2_domains]{nfhs2_domains()}}.}
+\item{domain}{One of \code{\link[=nfhs2_domains]{nfhs2_domains()}}. Run \code{\link[=nfhs2_domain_info]{nfhs2_domain_info()}} to browse
+domains by category.}
 
-\item{decode}{If \code{TRUE}, collects and decodes factor variables. If \code{FALSE},
-returns a lazy \code{tbl_dbi} with raw numeric codes.}
+\item{decode}{If \code{TRUE}, collects and decodes factor variables. Default
+\code{FALSE} returns a lazy \code{tbl_dbi}.}
 }
 \value{
-\code{decode = FALSE}: lazy \code{tbl_dbi}. \code{decode = TRUE}: in-memory tibble
-with \verb{_label} columns. For grouped summaries, use \code{decode = FALSE} and
-call \code{\link[=nfhs2_decode]{nfhs2_decode()}} after \code{collect()}.
+Lazy \code{tbl_dbi} (\code{decode = FALSE}) or in-memory tibble with \verb{_label}
+columns (\code{decode = TRUE}).
 }
 \description{
-Returns a tbl with the key variables for a topic area. \code{decode = TRUE}
-(default) collects and adds \verb{_label} columns for factor variables.
-\code{decode = FALSE} returns a lazy \code{tbl_dbi} for grouped summaries where you
-want DuckDB to do the aggregation before collecting.
+Gives a lazy tbl with the primary variables for a topic. \code{decode = TRUE}
+collects the data and adds \verb{_label} columns for factor variables.
+\code{decode = FALSE} (default) gives a lazy \code{tbl_dbi} so DuckDB computes
+summaries before collecting.
 }
 \details{
-Every domain includes the three survey design variables (\code{v005}, \code{v021},
-\code{v022}) so you can pass the result directly to \code{\link[=nfhs2_svydesign]{nfhs2_svydesign()}}.
+Weighted domains automatically include the survey design variables for their
+recode (for example \code{v005}/\code{v021}/\code{v022} for women's domains),
+ready to pass directly to \code{\link[=nfhs2_svydesign]{nfhs2_svydesign()}} after \code{dplyr::collect()}.
 }
 \examples{
-\dontrun{
-con <- nfhs2_connect("~/data/nfhs2")
-
-# Weighted stunting prevalence
-nutrition <- nfhs2_domain(con, "nutrition", decode = FALSE) |>
-  dplyr::filter(!is.na(hw5), hw5 > -600L) |>
-  dplyr::collect() |>
-  dplyr::mutate(stunted = as.integer(hw5 < -200L))
-
-design <- nfhs2_svydesign(nutrition)
-survey::svymean(~stunted, design)
-
-# Stunting rate by urban/rural residence
-nfhs2_domain(con, "nutrition", decode = FALSE) |>
-  dplyr::filter(!is.na(hw5), !is.na(v025)) |>
-  dplyr::group_by(v025) |>
-  dplyr::summarise(pct_stunted = mean(as.integer(hw5 < -200L), na.rm = TRUE)) |>
-  dplyr::collect() |>
-  nfhs2_decode(con, v025, table = "individual")
-}
+\dontshow{if (!is.null(getOption("nfhs2.data_dir"))) withAutoprint(\{ # examplesIf}
+con <- nfhs2_connect()
+nfhs2_domain(con, "education", decode = FALSE)
+nfhs2_disconnect(con)
+\dontshow{\}) # examplesIf}
 }

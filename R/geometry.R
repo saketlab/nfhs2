@@ -1,132 +1,117 @@
-# Geographic join keys. `ssdist` numbers districts *within* a state (1-63) and
-# carries no value labels, so the state code is always part of the district
-# key -- joining on ssdist alone would match Uttar Pradesh's district 5 to
-# every other state's district 5. NFHS-4/5 differ: their sdistri/sdist codes
-# are globally unique.
-NFHS2_GEO_KEYS <- list(
-  state    = "v024",
-  district = c("v024", "ssdist")
+# one download per GeoJSON per session
+.nfhs2_geo_cache <- new.env(parent = emptyenv())
+
+.nfhs2_read_geo <- function(path) {
+  cached <- .nfhs2_geo_cache[[path]]
+  if (!is.null(cached)) return(cached)
+  geo <- sf::st_read(path, quiet = TRUE)
+  .nfhs2_geo_cache[[path]] <- geo
+  geo
+}
+
+.warn_if_dup <- function(x, message) {
+  if (anyDuplicated(x)) cli::cli_warn(message)
+}
+
+.nfhs2_geo_paths <- function(bharatviz_dir = NULL, data_dir = NULL) {
+  if (!is.null(data_dir)) {
+    dd <- normalizePath(data_dir, mustWork = TRUE)
+    return(list(state = file.path(dd, "nfhs2_states.geojson"), local_custom = TRUE))
+  }
+  bharatviz_dir <- bharatviz_dir %||% getOption("nfhs2.bharatviz_dir")
+  file_st <- "India_NFHS4_states_simplified.geojson"
+  if (!is.null(bharatviz_dir)) {
+    p <- file.path(normalizePath(bharatviz_dir, mustWork = TRUE), "public", file_st)
+    if (!file.exists(p)) cli::cli_abort("GeoJSON not found: {.path {p}}")
+    return(list(state = p, local_custom = FALSE))
+  }
+  list(state = paste0("https://geo.bharatviz.org/geojsons/districts/", file_st), local_custom = FALSE)
+}
+
+# states made after NFHS-2, mapped to their NFHS-2 parent
+.NFHS2_PARENT_STATES <- c(
+  "Jharkhand" = "Bihar",
+  "Chhattisgarh" = "Madhya Pradesh",
+  "Uttarakhand" = "Uttar Pradesh",
+  "Telangana" = "Andhra Pradesh",
+  "Ladakh" = "Jammu & Kashmir"
 )
 
-
-#' Attach NFHS-2 geometry to a summarised data frame
-#'
-#' Joins state or district boundaries to a data frame produced by
-#' `nfhs2_by_state()` or `nfhs2_by_district()`. Returns an `sf` object
-#' ready for `ggplot2::geom_sf()`.
-#'
-#' ## Geometry source
-#'
-#' Looks for corrected GeoJSON files (`nfhs2_states.geojson`,
-#' `nfhs2_districts.geojson`) in the data directory set by
-#' [nfhs2_connect()] or `options(nfhs2.data_dir = ...)`. These files are
-#' produced by `inst/scripts/build_geometry.R`, which downloads the
-#' bharatviz.org originals and applies fixes:
-#'
-#' * Adds numeric `v024` state codes for direct joins
-#' * Renames `reg_code` to `ssdist` to match the DTA variable
-#' * Fixes UP Hamirpur (`reg_code` 28 -> 168)
-#' * Normalises state names ("Himanchal" -> "Himachal", "&" -> "and",
-#'   "New Delhi" -> "Delhi")
-#'
-#' ## Join keys
-#'
-#' * state: joins on `v024` (DHS state code, 1-36)
-#' * district: joins on `v024` + `ssdist`. `ssdist` numbers districts within
-#'   a state (1-63) rather than globally, so the state code is part of the key.
-#'
-#' @param df Data frame with a `v024` column (state), or both `v024` and
-#'   `ssdist` (district). Typically the result of a `collect()` +
-#'   `nfhs2_by_state()` or `nfhs2_by_district()` pipeline.
-#' @param level `"state"` or `"district"`.
-#' @param data_dir Directory containing the corrected GeoJSON files. Defaults
-#'   to `getOption("nfhs2.data_dir")`.
-#'
-#' @return An `sf` data frame: one row per geographic unit, geometry column
-#'   attached, columns from `df` added. Units without a match in `df` have `NA`
-#'   for the data columns (so every map feature is drawn).
-#' @export
-#'
-#' @examples
-#' \dontrun{
-#' con <- nfhs2_connect("~/data/nfhs2")
-#'
-#' # State map of stunting prevalence
-#' pct_stunted <- nfhs2_domain(con, "nutrition", decode = FALSE) |>
-#'   nfhs2_by_state() |>
-#'   dplyr::summarise(pct_stunted = mean(as.integer(hw5 < -200L), na.rm = TRUE) * 100) |>
-#'   dplyr::collect()
-#'
-#' map_sf <- nfhs2_attach_geometry(pct_stunted, level = "state",
-#'                                 data_dir = "~/data/nfhs2")
-#'
-#' ggplot2::ggplot(map_sf, ggplot2::aes(fill = pct_stunted)) +
-#'   ggplot2::geom_sf(colour = "white", linewidth = 0.3) +
-#'   ggplot2::scale_fill_distiller(palette = "YlOrRd", direction = 1) +
-#'   theme_nfhs2()
-#'
-#' # District map
-#' edu_dist <- nfhs2_domain(con, "education", decode = FALSE) |>
-#'   nfhs2_by_district() |>
-#'   dplyr::summarise(mean_schooling = mean(v133, na.rm = TRUE)) |>
-#'   dplyr::collect()
-#'
-#' map_sf <- nfhs2_attach_geometry(edu_dist, level = "district",
-#'                                 data_dir = "~/data/nfhs2")
-#' }
-nfhs2_attach_geometry <- function(df, level = c("state", "district"),
-                                  data_dir = getOption("nfhs2.data_dir")) {
-  if (!requireNamespace("sf", quietly = TRUE)) {
-    cli::cli_abort(c(
-      "x" = "Package {.pkg sf} is required for geometry attachment.",
-      "i" = "Install it with {.code install.packages(\"sf\")}."
-    ))
+.nfhs2_state_geo <- function(path) {
+  cached <- .nfhs2_geo_cache[[path]]
+  if (!is.null(cached)) return(cached)
+  geo <- sf::st_read(path, quiet = TRUE)
+  if (!"v024" %in% names(geo)) {
+    nm_col <- intersect(c("state_name", "ST_NM", "NAME_1"), names(geo))[1]
+    st <- suppressWarnings(nfhs2_state_label(geo[[nm_col]]))
+    parent <- unname(.NFHS2_PARENT_STATES[st])
+    st <- ifelse(is.na(parent), st, parent)
+    geo$v024 <- .NFHS2_STATES$code[match(st, .NFHS2_STATES$name)]
   }
-
-  level <- match.arg(level)
-
-  if (is.null(data_dir)) {
-    cli::cli_abort(c(
-      "x" = "{.arg data_dir} is NULL.",
-      "i" = "Set it with {.code options(nfhs2.data_dir = '/path/to/nfhs2')}",
-      "i" = "or pass it explicitly."
-    ))
-  }
-  data_dir <- normalizePath(data_dir, mustWork = TRUE)
-
-  by <- NFHS2_GEO_KEYS[[level]]
-  missing_keys <- setdiff(by, names(df))
-  if (length(missing_keys) > 0) {
-    cli::cli_abort(c(
-      "x" = "Column{?s} {.code {missing_keys}} not found in {.arg df}.",
-      "i" = "{level}-level geometry joins on {.code {by}}.",
-      "i" = "Use {.code nfhs2_by_{level}()} before {.fn dplyr::summarise}."
-    ))
-  }
-
-  geo_path <- file.path(data_dir, sprintf("nfhs2_%ss.geojson", level))
-  .check_geo_file(geo_path)
-
-  geo <- sf::st_read(geo_path, quiet = TRUE)
-  result <- dplyr::left_join(geo, df, by = by)
-
-  # Count on the full key: ssdist alone would over-report, since it repeats
-  # across states.
-  key_of <- function(x) do.call(paste, c(unname(as.list(x[by])), sep = "\r"))
-  n_matched <- sum(key_of(df) %in% key_of(sf::st_drop_geometry(result)))
-  cli::cli_alert_success(
-    "Geometry attached: {nrow(result)} {level} feature(s), {n_matched} of {nrow(df)} data rows matched."
-  )
-
-  result
+  .nfhs2_geo_cache[[path]] <- geo
+  geo
 }
 
 
-.check_geo_file <- function(path) {
-  if (!file.exists(path)) {
-    cli::cli_abort(c(
-      "x" = "GeoJSON not found: {.path {path}}",
-      "i" = "Run {.code Rscript inst/scripts/build_geometry.R --output_dir <data_dir>} to create it."
-    ))
+#' Attach NFHS-2 geometry to a summarized data frame
+#'
+#' Joins state boundaries to a summarized data frame from [nfhs2_by_state()].
+#' By default downloads simplified India state polygons from
+#' [bharatviz](https://bharatviz.org) and maps modern split states back to
+#' NFHS-2 (1998-99) parent-state codes (`v024`), for example Jharkhand to
+#' Bihar. You can also supply a local round-specific
+#' GeoJSON via `data_dir`.
+#'
+#' @param df Data frame with a numeric `v024` column (state).
+#' @param level `"state"` (recommended) or `"district"`.
+#' @param bharatviz_dir Optional path to a local bharatviz clone.
+#' @param data_dir Optional local directory containing `nfhs2_states.geojson`
+#'   (and `nfhs2_districts.geojson` if applicable).
+#' @return An `sf` data frame with geometry and joined columns from `df`.
+#' @export
+nfhs2_attach_geometry <- function(df, level = c("state", "district"),
+                                  bharatviz_dir = NULL, data_dir = NULL) {
+  rlang::check_installed("sf", "to attach geometry.")
+  level <- match.arg(level)
+
+  if (level == "state") {
+    if (!"v024" %in% names(df)) {
+      cli::cli_abort(c(
+        "x" = "Column {.code v024} is not in {.arg df}.",
+        "i" = "For state-level geometry, {.arg df} must have a numeric {.code v024} column."
+      ))
+    }
+    paths <- .nfhs2_geo_paths(bharatviz_dir = bharatviz_dir, data_dir = data_dir)
+    if (isTRUE(paths$local_custom) && !file.exists(paths$state)) {
+      cli::cli_abort("GeoJSON not found: {.path {paths$state}}")
+    }
+    state_geo <- .nfhs2_state_geo(paths$state)
+    .warn_if_dup(df$v024, "{.arg df} has more than one row for a {.code v024}.")
+    result <- dplyr::left_join(state_geo, df, by = "v024")
+    join_key <- "v024"
+  } else {
+    if (!all(c("v024", "ssdist") %in% names(df))) {
+      cli::cli_abort(c(
+        "x" = "District-level geometry in NFHS-2 requires both {.code v024} and {.code ssdist}.",
+        "i" = "{.code ssdist} restarts at 1 in every state, so {.code v024} must accompany it."
+      ))
+    }
+    if (is.null(data_dir)) {
+      cli::cli_abort(c(
+        "x" = "District boundaries for NFHS-2 are not hosted remotely.",
+        "i" = "Supply a round-appropriate {.file nfhs2_districts.geojson} via {.arg data_dir}."
+      ))
+    }
+    geo_path <- file.path(normalizePath(data_dir, mustWork = TRUE), "nfhs2_districts.geojson")
+    if (!file.exists(geo_path)) cli::cli_abort("GeoJSON not found: {.path {geo_path}}")
+    dist_geo <- .nfhs2_read_geo(geo_path)
+    result <- dplyr::left_join(dist_geo, df, by = c("v024", "ssdist"))
+    join_key <- "ssdist"
   }
+
+  n_matched <- length(intersect(unique(df[[join_key]]), unique(result[[join_key]])))
+  cli::cli_alert_success(
+    "Attached geometry: {nrow(result)} {level} feature(s). {n_matched} distinct {.code {join_key}} value(s) have data."
+  )
+  result
 }

@@ -16,20 +16,19 @@ Lazy \code{tbl_dbi}.
 }
 \description{
 Accepts raw data tables (\code{"individual"}, \code{"children"}, ...) and pre-joined
-views (\code{"mother_child"}, \code{"hh_member"}, ...). See \code{\link[=nfhs2_tables]{nfhs2_tables()}} and
+views (\code{"mother_child"}, \code{"hh_member"}, ...). Refer to \code{\link[=nfhs2_tables]{nfhs2_tables()}} and
 \code{\link[=nfhs2_views]{nfhs2_views()}}.
 }
 \examples{
-\dontrun{
-con <- nfhs2_connect("~/data/nfhs2")
-
-# Raw table
+\dontshow{if (!is.null(getOption("nfhs2.data_dir"))) withAutoprint(\{ # examplesIf}
+con <- nfhs2_connect()
 ind <- nfhs2_table(con, "individual")
 
 # Pre-joined view
-mc <- nfhs2_table(con, "mother_child")
-mc |>
-  dplyr::select(caseid, v024, v025, hw5) |>
+nfhs2_table(con, "mother_child") |>
+  dplyr::select(caseid, v024, v457, hw70) |>
+  head(5) |>
   dplyr::collect()
-}
+nfhs2_disconnect(con)
+\dontshow{\}) # examplesIf}
 }

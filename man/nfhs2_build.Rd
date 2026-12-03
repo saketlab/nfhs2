@@ -2,74 +2,95 @@
 % Please edit documentation in R/build.R
 \name{nfhs2_build}
 \alias{nfhs2_build}
-\title{Build NFHS-2 Parquet files and labels database from Stata DTA sources}
+\title{Build NFHS-2 Parquet files and a labels database from Stata DTA files}
 \usage{
 nfhs2_build(
   dta_root,
   output_dir,
   compression = "zstd",
   chunk_size = 50000L,
-  chunk_bytes = 3e+08,
+  chunk_bytes = 1e+09,
   memory_limit = "512MB",
+  max_memory = "6GB",
   temp_directory = file.path(tempdir(), "nfhs2-build-duckdb"),
   threads = 2L,
-  tables = c("births", "children", "household", "household_member", "individual",
-    "heights_weights", "village", "wealth")
+  tables = NULL,
+  skip_errors = FALSE,
+  tagged_na = c("keep", "drop", "error")
 )
 }
 \arguments{
-\item{dta_root}{Path to the NFHS-2 data root directory (the folder that
-contains \verb{Births/}, \verb{Children/}, etc.).}
+\item{dta_root}{Directory that contains the NFHS-2 DTA files. The function
+finds each file by its DHS name (for example \code{IABR42FL.DTA}, in any case)
+anywhere below this directory. Thus the DHS folder layout
+(\verb{Births/}, \verb{Children/}, ...) and a flat folder both work.}
 
-\item{output_dir}{Directory where Parquet files and \code{labels.duckdb} will be
-written. Created if it does not exist.}
+\item{output_dir}{Directory for the Parquet files and \code{labels.duckdb}. The
+function makes the directory if it does not exist.}
 
-\item{compression}{Parquet compression codec. \code{"zstd"} gives the best ratio;
+\item{compression}{Parquet compression codec. \code{"zstd"} gives the best ratio.
 \code{"snappy"} is faster to read. Default \code{"zstd"}.}
 
-\item{chunk_size}{Upper bound on rows per chunk, narrowed further so no
-chunk exceeds \code{chunk_bytes}.}
+\item{chunk_size}{Maximum number of rows in each chunk. The function makes
+the chunk smaller if necessary to stay in \code{chunk_bytes}.}
 
-\item{chunk_bytes}{Cell budget per chunk (rows x cols x 8), also the Parquet
-row-group size. Default \code{300e6}. Larger groups compress better but cost
-memory: \code{100e6} peaks at ~0.8GB, \code{600e6} at ~1.8GB, and the output halves
-in size across that range.}
+\item{chunk_bytes}{Cell budget for each chunk (rows x cols x 8), and also the
+Parquet row-group size. Default \code{1e9}. Smaller chunks are slower, and on
+wide tables they increase peak memory. There is no minimum row count.}
 
-\item{memory_limit}{DuckDB memory cap. Defaults to \code{"1GB"}, which keeps
-whole-table scans and joins comfortably under 2GB of resident memory;
-anything larger spills to \code{temp_directory} instead of growing the heap.}
+\item{memory_limit}{DuckDB memory limit. Default \code{"1GB"}.}
 
-\item{temp_directory}{DuckDB spill directory. Without a writable one
-DuckDB aborts instead of spilling.}
+\item{max_memory}{Upper limit for the peak memory of the build, as a DuckDB
+size string (default \code{"6GB"}). Before it reads data, the function
+calculates the peak as \verb{0.5GB + 3 * chunk_bytes + memory_limit}, and
+stops if the result is more than \code{max_memory}. Each chunk is in memory three
+times: as R columns, as an Arrow table, and as the Parquet row group.}
 
-\item{threads}{DuckDB thread count. Each thread holds its own row-group
-buffer and the NFHS-2 recodes are very wide (~1000 columns), so the default
-of \code{4} bounds peak memory on many-core machines where DuckDB would
-otherwise start one thread per core. \code{NULL} leaves DuckDB's default.}
+\item{temp_directory}{DuckDB spill directory. If DuckDB cannot write to this
+directory, it stops and does not spill.}
 
-\item{tables}{Character vector of table names to build. Defaults to all 8.}
+\item{threads}{DuckDB thread count. Default \code{getOption("nfhs2.threads", 4)}.
+Each thread has its own row-group buffer, thus one thread for each core
+goes over the memory limit on wide recodes. \code{NULL} keeps the DuckDB default.}
+
+\item{tables}{Character vector of table names to build. Default \code{NULL}:
+build each table that has a DTA file under \code{dta_root}, and skip the
+others. Each table that you name here must have its DTA file.}
+
+\item{skip_errors}{If \code{TRUE}, the function gives a warning for each table
+that it cannot read or convert, and continues with the other tables.
+Default \code{FALSE}: the first error stops the build. Code that uses the
+output cannot see the difference between an incomplete build and a
+complete build.}
+
+\item{tagged_na}{How to process the Stata tagged missing values (\code{.a}-\code{.z}).
+The NFHS-2 files use \code{.a} for a question that applied but has no valid
+answer, and \code{.} for a question that did not apply. Parquet
+has only one \code{NA}, thus both values become \code{NA}. \code{"keep"} (default) also
+records each tagged cell and its tag label in \code{labels.duckdb}, where
+\code{\link[=nfhs2_missing]{nfhs2_missing()}} finds them. \code{"drop"} discards the tags. \code{"error"} stops
+and gives the column names.}
 }
 \value{
-Invisibly returns \code{output_dir}.
+\code{output_dir}, invisibly.
 }
 \description{
-Reads each DTA file with \code{haven::read_dta()} in row chunks, writes a Parquet
-file per table via \code{arrow::write_parquet()}, and stores all variable/value
+Reads each DTA file with \code{haven::read_dta()} and writes one Parquet file for
+each table with \code{arrow::write_parquet()}. Keeps all variable labels and value
 labels in a small \code{labels.duckdb}.
 }
 \details{
-Rows are not what costs memory here -- cells are. The recodes range from 3 to
-2272 columns wide, so a fixed row count means wildly different memory per
-table. Two budgets are sized from the column count: the R-side read chunk
-(\code{chunk_bytes}) and the Parquet row group (derived from \code{memory_limit} and
-\code{threads}, because it is buffered inside DuckDB and cannot spill). Together
-they keep the whole build under 2GB.
+The function writes each table fully to a temporary Parquet file and does a
+check of its schema. Then it moves the file into position and commits the
+labels. Thus, if the read, the conversion or the write fails, the last good
+output for that table stays. The move and the label commit are each atomic,
+but not together. After a crash between the two, the labels of that table
+are from the previous build. To correct this, run \code{nfhs2_build()} again for
+that table.
 }
 \examples{
 \dontrun{
-nfhs2_build(
-  dta_root   = "/path/to/NFHS2",
-  output_dir = "~/data/nfhs2"
-)
+# DTA files from the DHS Program (you must register)
+nfhs2_build(dta_root = "~/data/NFHS2", output_dir = "~/data/nfhs2")
 }
 }

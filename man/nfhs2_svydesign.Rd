@@ -4,68 +4,75 @@
 \alias{nfhs2_svydesign}
 \title{Create a survey design from NFHS-2 data}
 \usage{
-nfhs2_svydesign(df)
+nfhs2_svydesign(df, weight = NULL)
 }
 \arguments{
-\item{df}{A collected data frame with columns \code{v005}, \code{v021}, and \code{v022}.
-Typically the result of \code{\link[=nfhs2_domain]{nfhs2_domain()}} or \code{\link[=nfhs2_table]{nfhs2_table()}} followed by
-\code{\link[dplyr:collect]{dplyr::collect()}}.}
+\item{df}{A collected data frame with \code{v005}/\code{v021}/\code{v022} (individual
+recode), \code{hv005}/\code{hv021}/\code{hv022}
+(household / household member recode), or pooled columns from
+\code{bharatversh::bharatversh_nfhs_pool()}. Usually the result of \code{\link[=nfhs2_domain]{nfhs2_domain()}} or \code{\link[=nfhs2_table]{nfhs2_table()}},
+then \code{\link[dplyr:collect]{dplyr::collect()}}.}
+
+\item{weight}{Optional weight column to use instead of the national weight
+of the recode. Example: \code{"sweight"} for state-level estimates.}
 }
 \value{
-A \link[survey:svydesign]{survey::svydesign} object. Pass to \code{\link[survey:svymean]{survey::svymean()}},
+A \link[survey:svydesign]{survey::svydesign} object. Give it to \code{\link[survey:svymean]{survey::svymean()}},
 \code{\link[survey:svyby]{survey::svyby()}}, \code{\link[survey:svyglm]{survey::svyglm()}}, and related functions.
 }
 \description{
-Wraps \code{\link[survey:svydesign]{survey::svydesign()}} with the correct configuration for NFHS-2:
-stratified two-stage cluster sampling with PSU IDs nested within strata.
+Calls \code{\link[survey:svydesign]{survey::svydesign()}} with the correct configuration for NFHS-2:
+stratified two-stage cluster sampling, with PSU IDs nested in strata.
 }
 \details{
-The data frame must contain \code{v005} (sample weight), \code{v021} (PSU), and
-\code{v022} (stratum). All \code{\link[=nfhs2_domain]{nfhs2_domain()}} results include these columns.
-\subsection{Design variables}{
+Finds the recode of \code{df} and uses its design columns:
 \itemize{
-\item \code{v005}: sample weight (integer; divide by 1e6 for the probability weight).
-\item \code{v021}: primary sampling unit (PSU/cluster).
-\item \code{v022}: sampling stratum (state crossed with urban/rural).
+\item \code{v005}/\code{v021}/\code{v022} for the individual recode and the views made from
+it, such as \code{mother_child}.
+\item \code{hv005}/\code{hv021}/\code{hv022} for the household and household member recodes.
+\item \code{weight}/\code{psu_pooled}/\code{strata_pooled} for pooled multi-round data of
+class \code{"nfhs_pooled"} from \code{bharatversh::bharatversh_nfhs_pool()}. These
+weights are already divided by 1e6.
 }
 
-\code{nest = TRUE} is required because PSU IDs restart within each stratum, not
-globally across the sample.
+All \code{\link[=nfhs2_domain]{nfhs2_domain()}} results include the design columns for their recode.
+\subsection{Design variables}{
+\itemize{
+\item sample weight (integer: divide by 1e6 to get the probability weight).
+\item primary sampling unit (PSU/cluster).
+\item sampling stratum (state and urban/rural).
+}
+
+\code{nest = TRUE} is necessary because PSU IDs start again in each stratum.
 }
 
 \subsection{Lonely PSUs}{
 
-Several NFHS-2 strata have only one PSU (small states and Union Territories
-with a single cluster). By default, the \code{survey} package throws an error for
-such strata. If you have not set \code{survey.lonely.psu} yourself, this function
-sets it to \code{"adjust"} and says so. The option has to stay set after the call
-because it is read at estimation time by \code{svymean()}/\code{svyby()}, not here.
-\code{"adjust"} treats the lone PSU as deviating zero from the stratum mean, so
-it contributes nothing to that stratum's variance. A value you set yourself
-is never overridden.
+Some NFHS-2 strata have only one PSU (small states and Union Territories
+with a single cluster). By default, the \code{survey} package stops with an
+error when it finds such a stratum. Set \code{options(survey.lonely.psu = "adjust")}
+before you calculate estimates. This option centers a lone PSU on the
+overall mean. If the option is not set, this function shows a message. If you did
+not select a value, \code{\link[=nfhs2_svyby]{nfhs2_svyby()}} applies \code{"adjust"} for its own call.
 }
 }
 \examples{
-\dontrun{
-con <- nfhs2_connect("~/data/nfhs2")
-nutrition <- nfhs2_domain(con, "nutrition", decode = FALSE) |>
-  dplyr::filter(!is.na(hw5), hw5 > -600L) |>
+\dontshow{if (!is.null(getOption("nfhs2.data_dir")) && requireNamespace("survey", quietly = TRUE)) withAutoprint(\{ # examplesIf}
+con <- nfhs2_connect()
+edu <- nfhs2_domain(con, "education", decode = FALSE) |>
   dplyr::collect() |>
-  dplyr::mutate(stunted = as.integer(hw5 < -200L))
+  dplyr::mutate(secondary_plus = as.integer(v106 >= 2))
 
-design <- nfhs2_svydesign(nutrition)
+options(survey.lonely.psu = "adjust")
+design <- nfhs2_svydesign(edu)
+survey::svymean(~secondary_plus, design, na.rm = TRUE)
+survey::svyby(~secondary_plus, ~v025, design, survey::svymean, na.rm = TRUE)
 
-# Weighted national prevalence with design-based SE
-survey::svymean(~stunted, design)
-
-# By urban/rural
-survey::svyby(~stunted, ~v025, design, survey::svymean)
-
-# Survey-weighted logistic regression
-fit <- survey::svyglm(
-  stunted ~ v025,
-  design = design,
-  family = quasibinomial()
-)
-}
+# The household member recode uses hv005/hv021/hv022. The function finds them automatically.
+hh <- nfhs2_table(con, "household") |>
+  dplyr::select(hv206, hv005, hv021, hv022) |>
+  dplyr::collect()
+design_hh <- nfhs2_svydesign(hh)
+nfhs2_disconnect(con)
+\dontshow{\}) # examplesIf}
 }

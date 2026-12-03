@@ -9,61 +9,38 @@ nfhs2_connect(
   read_only = TRUE,
   memory_limit = "1GB",
   temp_directory = file.path(tempdir(), "nfhs2-duckdb"),
-  threads = 4L
+  threads = getOption("nfhs2.threads", 4L)
 )
 }
 \arguments{
-\item{data_dir}{Directory containing \verb{*.parquet} files and \code{labels.duckdb}.
-Can be set globally via \code{options(nfhs2.data_dir = "...")}.}
+\item{data_dir}{Directory that contains the \verb{*.parquet} files and
+\code{labels.duckdb}. To set it for all calls, use
+\code{options(nfhs2.data_dir = "...")}.}
 
-\item{read_only}{Logical. Default \code{TRUE}. Passed to \code{DBI::dbConnect()}.}
+\item{read_only}{Logical. Default \code{TRUE}. The function gives it to
+\code{DBI::dbConnect()}.}
 
-\item{memory_limit}{DuckDB memory cap. Defaults to \code{"1GB"}, which keeps
-whole-table scans and joins comfortably under 2GB of resident memory;
-anything larger spills to \code{temp_directory} instead of growing the heap.}
+\item{memory_limit}{DuckDB memory limit. Default \code{"1GB"}.}
 
-\item{temp_directory}{DuckDB spill directory. Without a writable one
-DuckDB aborts instead of spilling.}
+\item{temp_directory}{DuckDB spill directory. If DuckDB cannot write to this
+directory, it stops and does not spill.}
 
-\item{threads}{DuckDB thread count. Each thread holds its own row-group
-buffer and the NFHS-2 recodes are very wide (~1000 columns), so the default
-of \code{4} bounds peak memory on many-core machines where DuckDB would
-otherwise start one thread per core. \code{NULL} leaves DuckDB's default.}
+\item{threads}{DuckDB thread count. Default \code{getOption("nfhs2.threads", 4)}.
+Each thread has its own row-group buffer, thus one thread for each core
+goes over the memory limit on wide recodes. \code{NULL} keeps the DuckDB default.}
 }
 \value{
-A \code{DBIConnection} object. Pass to all other \verb{nfhs2_*} functions.
+A \code{DBIConnection} object. Give it to all other \verb{nfhs2_*} functions.
 }
 \description{
 Opens a DuckDB in-memory connection and registers each Parquet file as a
-view, then attaches \code{labels.duckdb} as a read-only schema named \code{labels}.
-}
-\details{
-\subsection{Memory}{
-
-The defaults keep the query engine inside a ~1GB budget: DuckDB is capped by
-\code{memory_limit}, spills to \code{temp_directory} rather than aborting, and runs a
-bounded number of \code{threads}. Filters, joins, \code{nfhs2_domain()} and every
-grouped summary therefore run in a few hundred MB regardless of table size.
-
-What these settings cannot bound is the size of a result you pull into R.
-\code{collect()} materialises the result in R's heap, and the NFHS-2 recodes are
-extremely wide -- \code{births} is 268,879 rows x 967 columns and \code{individual} is
-90,303 x 2,272. Collecting either in full needs several GB no matter how
-DuckDB is configured. Aggregate first, or \code{select()} the columns you need:
-
-\if{html}{\out{<div class="sourceCode r">}}\preformatted{# ~6GB in R: 260 million cells
-nfhs2_table(con, "births") |> collect()
-
-# a few hundred MB: DuckDB aggregates, R receives one row per group
-nfhs2_table(con, "births") |> nfhs2_by_state() |>
-  dplyr::summarise(n = dplyr::n()) |> collect()
-}\if{html}{\out{</div>}}
-}
+view. Then attaches \code{labels.duckdb} as the read-only schema \code{labels}.
 }
 \examples{
-\dontrun{
-con <- nfhs2_connect("~/data/nfhs2")
+\dontshow{if (!is.null(getOption("nfhs2.data_dir"))) withAutoprint(\{ # examplesIf}
+con <- nfhs2_connect()
+# nfhs2_connect() reads getOption("nfhs2.data_dir"). Use data_dir to set a different path
 nfhs2_table(con, "individual")
 nfhs2_disconnect(con)
-}
+\dontshow{\}) # examplesIf}
 }

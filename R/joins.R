@@ -1,5 +1,3 @@
-# Same DHS recode join structure as NFHS-5, minus mother_couple: NFHS-2 has no
-# couples recode (that starts at NFHS-3).
 NFHS2_JOINS <- list(
   mother_child = list(
     left = "individual",
@@ -22,7 +20,7 @@ NFHS2_JOINS <- list(
     right = "individual",
     sql = paste0(
       "SELECT h.*, i.* EXCLUDE (v000, v001, v002, v003, v004, v005, v006) ",
-      "FROM household h JOIN individual i ON h.hv001 = i.v001 AND h.hv002 = i.v002"
+      "FROM household h JOIN individual i ON h.hv024 = i.v024 AND h.hv001 = i.v001 AND h.hv002 = i.v002"
     )
   ),
   hh_member = list(
@@ -32,13 +30,29 @@ NFHS2_JOINS <- list(
       "SELECT h.*, m.* EXCLUDE (hhid, hv000, hv001, hv002) ",
       "FROM household h JOIN household_member m USING (hhid)"
     )
+  ),
+  hh_wealth = list(
+    left = "household",
+    right = "wealth",
+    sql = paste0(
+      "SELECT h.*, w.* EXCLUDE (whhid) ",
+      "FROM household h LEFT JOIN wealth w ON h.hhid = w.whhid"
+    )
+  ),
+  children_who = list(
+    left = "children",
+    right = "heights_weights",
+    sql = paste0(
+      "SELECT c.*, hw.* EXCLUDE (hwcaseid, hwline) ",
+      "FROM children c LEFT JOIN heights_weights hw ON c.caseid = hw.hwcaseid AND c.bidx = hw.hwline"
+    )
   )
 )
 
 NFHS2_VIEW_NAMES <- names(NFHS2_JOINS)
 
 
-.register_views <- function(con) {
+register_views <- function(con) {
   available <- DBI::dbListTables(con)
   for (view_name in names(NFHS2_JOINS)) {
     spec <- NFHS2_JOINS[[view_name]]
@@ -52,7 +66,7 @@ NFHS2_VIEW_NAMES <- names(NFHS2_JOINS)
         )
       ),
       error = function(e) {
-        cli::cli_warn("Could not register view {.val {view_name}}: {e$message}")
+        cli::cli_warn("Cannot register view {.val {view_name}}: {e$message}")
       }
     )
   }

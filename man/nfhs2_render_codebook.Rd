@@ -6,35 +6,33 @@
 \usage{
 nfhs2_render_codebook(
   con,
-  file = "nfhs2_codebook.html",
+  file = tempfile("nfhs2_codebook", fileext = ".html"),
   table = NULL,
-  open = interactive()
+  open = .nfhs2_can_prompt(interactive_only = TRUE)
 )
 }
 \arguments{
 \item{con}{Connection from \code{\link[=nfhs2_connect]{nfhs2_connect()}}.}
 
-\item{file}{Output path. Default \code{"nfhs2_codebook.html"} in the working
-directory.}
+\item{file}{Output path. Default: a file in \code{\link[=tempdir]{tempdir()}}.}
 
 \item{table}{Table name to include, or \code{NULL} for all tables.}
 
-\item{open}{Open the file in the default browser after writing. Default
-\code{TRUE} in interactive sessions.}
+\item{open}{Open the file in the default browser after the function writes
+it. Default \code{TRUE} in interactive sessions.}
 }
 \value{
-\code{file} invisibly.
+\code{file}, invisibly.
 }
 \description{
-Renders the codebook to a self-contained HTML file, grouped by table, with
-one section per variable showing its label and value labels.
+Writes the codebook to a self-contained HTML file. The file has one group
+for each table, and one section for each variable with its label and value
+labels.
 }
 \examples{
-\dontrun{
-con <- nfhs2_connect("~/data/nfhs2")
-out <- tempfile(fileext = ".html")
-nfhs2_render_codebook(con, out, open = FALSE)
-nfhs2_render_codebook(con, tempfile(fileext = ".html"),
-                      table = "individual", open = FALSE)
-}
+\dontshow{if (!is.null(getOption("nfhs2.data_dir"))) withAutoprint(\{ # examplesIf}
+con <- nfhs2_connect()
+nfhs2_render_codebook(con, tempfile(fileext = ".html"), table = "individual", open = FALSE)
+nfhs2_disconnect(con)
+\dontshow{\}) # examplesIf}
 }

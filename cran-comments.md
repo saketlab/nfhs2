@@ -10,7 +10,7 @@
 
 ```
 * checking CRAN incoming feasibility ... NOTE
-Maintainer: 'Saket Choudhary <saketkc@gmail.com>'
+Maintainer: 'Saket Choudhary <saketc@iitb.ac.in>'
 
 New submission
 

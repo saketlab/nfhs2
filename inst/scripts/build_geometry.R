@@ -104,9 +104,7 @@ check_v024 <- function(geo_sf, label) {
 }
 
 
-# bharatviz.org is a single-page app: any missing path returns index.html with
-# HTTP 200, so GDAL fails with a confusing "Failed to read TopoJSON" instead of
-# a 404. Check the content type before handing the URL to st_read().
+# bharatviz.org answers a missing path with index.html and HTTP 200; check the content type before st_read()
 read_geojson <- function(url) {
   headers <- tryCatch(curlGetHeaders(url), error = function(e) character(0))
   ct <- headers[grepl("^content-type:", headers, ignore.case = TRUE)]

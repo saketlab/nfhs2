@@ -14,6 +14,16 @@ test_that("every NFHS-2 fact sheet indicator has unique ID/name, valid recode, a
 
   st <- nfhs2_factsheet_indicators(search = "stunting")
   expect_true("stunting" %in% st$name)
+
+  anem <- nfhs2_factsheet_indicators(search = "anemia", fuzzy = TRUE)
+  expect_true("similarity" %in% names(anem))
+  expect_true("anaemia_women" %in% anem$name)
+  expect_true(all(diff(anem$similarity) <= 0))
+  meas <- nfhs2_factsheet_indicators(search = "measels", fuzzy = TRUE)
+  expect_true("measles_1" %in% meas$name)
+  expect_equal(nrow(nfhs2_factsheet_indicators(search = "xyzzyfoobar", fuzzy = TRUE)), 0L)
+  expect_error(nfhs2_factsheet_indicators(search = "anemia", fuzzy = "yes"), "TRUE or FALSE")
+  expect_error(nfhs2_factsheet_indicators(search = "anemia", fuzzy = TRUE, fuzzy_threshold = 2), "between 0 and 1")
 })
 
 test_that("nfhs2_factsheet computes indicators accurately in DuckDB and rejects rate numbers", {
@@ -38,6 +48,20 @@ test_that("nfhs2_factsheet computes indicators accurately in DuckDB and rejects 
   el_nat <- el[is.na(el$v024) & el$residence == "total", ]
   expect_equal(el_nat$value, 50)
   expect_equal(el_nat$n, 20L)
+
+  # child vaccination indicators restrict to living children age 12-23 months (16 of 20)
+  vax <- nfhs2_factsheet(con, topic = "Child vaccination")
+  vax_nat <- function(nm) vax[vax$name == nm & is.na(vax$v024) & vax$residence == "total", ]
+  expect_equal(vax_nat("measles_1")$value, 50)
+  expect_equal(vax_nat("measles_1")$n, 16L)
+  expect_equal(vax_nat("bcg")$value, 75)
+  expect_equal(vax_nat("penta_or_dpt_3")$value, 75)
+  expect_equal(vax_nat("polio_3")$value, 50)
+  expect_equal(vax_nat("fully_vaccinated")$value, 50)
+
+  cs <- nfhs2_factsheet(con, indicators = c("caesarean_public", "caesarean_private"))
+  expect_equal(cs$value[cs$name == "caesarean_public" & is.na(cs$v024) & cs$residence == "total"], 50)
+  expect_equal(cs$value[cs$name == "caesarean_private" & is.na(cs$v024) & cs$residence == "total"], 100)
 
   pub_path <- system.file("extdata", "factsheet_published.csv", package = "nfhs2")
   expect_true(nzchar(pub_path) && file.exists(pub_path))

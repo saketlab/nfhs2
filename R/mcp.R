@@ -45,13 +45,13 @@
   if (is.null(spec$design)) {
     cli::cli_abort("Domain {.val {domain}} has no survey weight design and is not available via MCP.")
   }
-  d <- .NFHS2_DESIGN[[spec$design]]
-  if (!is.null(spec$weight)) d[["weight"]] <- spec$weight
-  d
+  .nfhs2_domain_design(spec)
 }
 
 .nfhs2_mcp_parent <- function(group_var, domain = NULL) {
-  if (is.null(group_var)) return(NULL)
+  if (is.null(group_var)) {
+    return(NULL)
+  }
   d <- if (is.null(domain)) .NFHS2_MCP_DESIGN else .nfhs2_mcp_design(domain)
   if (!is.na(d[["dist"]]) && identical(group_var, d[["dist"]])) d[["state"]]
 }
@@ -67,6 +67,10 @@
   lazy <- nfhs2_domain(con, domain, decode = FALSE)
   wt_col <- if (weighted) d[["weight"]]
   for (v in c(vars, wt_col)) lazy <- dplyr::filter(lazy, !is.na(.data[[v]]))
+  for (v in vars) {
+    special <- .nfhs2_special_code(con, domain, v)
+    if (!is.null(special)) lazy <- dplyr::filter(lazy, as.numeric(.data[[v]]) < !!special)
+  }
   # clients send NULL, NA or empty for no state filter
   if (length(state_code) == 1 && !is.na(state_code) && nzchar(state_code)) {
     lazy <- dplyr::filter(lazy, .data[[d[["state"]]]] == !!as.numeric(state_code))
@@ -214,6 +218,9 @@ nfhs2_mcp_list_states <- function() {
 #' only one group is suppressed, the function also suppresses the next
 #' smallest group. With `group_var = "ssdist"` (district), this rule applies in
 #' each state, because a call with `state_code` gives the state total.
+#'
+#' For a continuous variable, the MCP statistics leave out the DHS special codes
+#' (for example 97 in `v133`, or 9998 in `hw5`).
 #'
 #' The weighted mean is only a point estimate (`sum(w * x) / sum(w)`).
 #' Design-based standard errors must have respondent-level rows, thus this

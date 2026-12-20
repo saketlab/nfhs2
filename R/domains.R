@@ -102,8 +102,19 @@ NFHS2_DOMAINS <- list(
 )
 
 
+.nfhs2_domain_design <- function(spec) {
+  if (is.null(spec$design)) {
+    return(NULL)
+  }
+  d <- .NFHS2_DESIGN[[spec$design]]
+  if (!is.null(spec$weight)) d[["weight"]] <- spec$weight
+  d
+}
+
 .nfhs2_domain_design_cols <- function(spec) {
-  if (is.null(spec$design)) return(character())
+  if (is.null(spec$design)) {
+    return(character())
+  }
   unique(c(unname(.NFHS2_DESIGN[[spec$design]][c("weight", "psu", "strata")]), spec$weight))
 }
 
@@ -151,8 +162,7 @@ nfhs2_domain_info <- function() {
     view = unname(vapply(NFHS2_DOMAINS, `[[`, character(1), "view")),
     recode = unname(vapply(NFHS2_DOMAINS, function(x) x$design %||% NA_character_, character(1))),
     weight = unname(vapply(NFHS2_DOMAINS, function(x) {
-      if (is.null(x$design)) return(NA_character_)
-      x$weight %||% .NFHS2_DESIGN[[x$design]][["weight"]]
+      .nfhs2_domain_design(x)[["weight"]] %||% NA_character_
     }, character(1))),
     n_vars = unname(vapply(NFHS2_DOMAINS, function(x) length(x$vars), integer(1)))
   )

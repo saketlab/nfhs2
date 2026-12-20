@@ -3,7 +3,9 @@
 
 .nfhs2_read_geo <- function(path) {
   cached <- .nfhs2_geo_cache[[path]]
-  if (!is.null(cached)) return(cached)
+  if (!is.null(cached)) {
+    return(cached)
+  }
   geo <- sf::st_read(path, quiet = TRUE)
   .nfhs2_geo_cache[[path]] <- geo
   geo
@@ -39,7 +41,9 @@
 
 .nfhs2_state_geo <- function(path) {
   cached <- .nfhs2_geo_cache[[path]]
-  if (!is.null(cached)) return(cached)
+  if (!is.null(cached)) {
+    return(cached)
+  }
   geo <- sf::st_read(path, quiet = TRUE)
   if (!"v024" %in% names(geo)) {
     nm_col <- intersect(c("state_name", "ST_NM", "NAME_1"), names(geo))[1]

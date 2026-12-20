@@ -98,8 +98,10 @@ check_v024 <- function(geo_sf, label) {
   n_na <- sum(is.na(geo_sf$v024))
   if (n_na > 0) {
     unmatched <- unique(geo_sf$state_name[is.na(geo_sf$v024)])
-    cat(sprintf("  WARNING: %d %s features have no v024 match: %s\n",
-                n_na, label, paste(unmatched, collapse = ", ")))
+    cat(sprintf(
+      "  WARNING: %d %s features have no v024 match: %s\n",
+      n_na, label, paste(unmatched, collapse = ", ")
+    ))
   }
 }
 

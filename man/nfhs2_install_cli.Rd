@@ -4,11 +4,13 @@
 \alias{nfhs2_install_cli}
 \title{Install the nfhs2 command-line tool}
 \usage{
-nfhs2_install_cli(dir, overwrite = FALSE)
+nfhs2_install_cli(dir = NULL, overwrite = FALSE)
 }
 \arguments{
-\item{dir}{Directory for the launcher, for example \code{"~/.local/bin"}.
-The function makes the directory if it does not exist.}
+\item{dir}{Directory for the launcher, for example \code{"~/.local/bin"}. The
+function makes the directory if it does not exist. If \code{NULL}, an
+interactive session asks before it writes to \code{"~/.local/bin"} (on Windows,
+to \code{nfhs2/bin} in \code{LOCALAPPDATA}). A script must give \code{dir}.}
 
 \item{overwrite}{If \code{TRUE}, the function replaces a launcher that is
 already in \code{dir}.}
@@ -27,9 +29,8 @@ Installation of an R package does not put a command on the \code{PATH}.
 Thus, you must do this step one time. If you install the package in a
 different R library, do this step again.
 
-The tool has these commands: \code{download}, \code{build}, \code{setup}, \code{status} and
-\code{questionnaires}. For the full list of commands and options, type
-\verb{nfhs2 help}.
+The tool searches, downloads, builds and analyzes the data. For the list of
+commands, type \verb{nfhs2 help}.
 }
 \examples{
 \donttest{
@@ -37,5 +38,5 @@ nfhs2_install_cli(tempdir())
 }
 }
 \seealso{
-\code{\link[=nfhs2_download]{nfhs2_download()}}, \code{\link[=nfhs2_build]{nfhs2_build()}}
+\code{\link[=nfhs2_cli_path]{nfhs2_cli_path()}}, \code{\link[=nfhs2_download]{nfhs2_download()}}, \code{\link[=nfhs2_build]{nfhs2_build()}}
 }

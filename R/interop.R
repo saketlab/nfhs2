@@ -1,8 +1,8 @@
-# bharatversh pools these rows; every nfhsX_harmonize() returns the same columns
+# bharatverse pools these rows; every nfhsX_harmonize() returns the same columns
 # NFHS-2 sources: wealth from hh_wealth, raw hemoglobin s902, NCHS z-scores without hw70-hw72, v626 for unmet need
 
 
-# integer codes; bharatversh computes round_num * 1e7 + psu
+# integer codes; bharatverse computes round_num * 1e7 + psu
 .nfhs2_int_code <- function(x) {
   if (is.numeric(x) || all(is.na(x))) {
     return(as.integer(x))
@@ -29,8 +29,8 @@
 #'
 #' Returns one domain with the column names and 0/1 coding that
 #' `nfhs1_harmonize()` to `nfhs5_harmonize()` share. The cross-round
-#' functions in the `bharatversh` package (`bharatversh_nfhs_pool()`,
-#' `bharatversh_nfhs_compare()`) call it for each round.
+#' functions in the `bharatverse` package (`pool_nfhs()`,
+#' `compare_nfhs()`) call it for each round.
 #'
 #' NFHS-2 has some round-specific sources. Wealth (`v190`, `v191`) comes from
 #' the separate `hh_wealth` table, joined on state, cluster and household.

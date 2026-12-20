@@ -13,9 +13,6 @@
 # Fuzzy search with the DuckDB function jaro_winkler_similarity().
 .find_fuzzy <- function(con, keyword, table = NULL, threshold = 0.75,
                         include_empty = FALSE) {
-  if (!.is_scalar_number(threshold) || !is.finite(threshold) || threshold < 0 || threshold > 1) {
-    cli::cli_abort("{.arg fuzzy_threshold} must be a single finite number between 0 and 1.")
-  }
   table <- .check_table_arg(table)
 
   table_filter <- if (!is.null(table)) "WHERE table_name = ?" else ""
@@ -152,9 +149,7 @@ nfhs2_find <- function(con, keyword, table = NULL,
                        fuzzy = FALSE, fuzzy_threshold = 0.75,
                        include_empty = FALSE) {
   .check_scalar_string(keyword, "keyword")
-  if (length(fuzzy) != 1L || is.na(fuzzy) || !is.logical(fuzzy)) {
-    cli::cli_abort("{.arg fuzzy} must be TRUE or FALSE.")
-  }
+  .check_fuzzy(fuzzy, fuzzy_threshold)
 
   .nfhs2_check_con(con)
   if (!.labels_available(con)) {

@@ -1,0 +1,91 @@
+---
+title: "Prepare the NFHS-2 Data"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Prepare the NFHS-2 Data}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
+```
+
+The DHS Program distributes NFHS-2 (1998-99) microdata only to registered users.
+Download the Stata (`.DTA`) files once, then build the local Parquet files and
+`labels.duckdb`.
+
+## 1. Request access at the DHS Program
+
+Register at the [DHS Program](https://dhsprogram.com/data/dataset_admin/login_main.cfm)
+and request approval for **India 1998-99 (NFHS-2)** (`IA1999DHS`).
+
+Expected Stata recode files:
+
+```
+NFHS2/
+  Births/IABR42FL.DTA
+  Children/IAKR42FL.DTA
+  Household/IAHR42FL.DTA
+  HouseholdMember/IAPR42FL.DTA
+  Individual/IAIR42FL.DTA
+  HeightsAndWeights/IAHW43FL.DTA
+  Village/IAVR42FL.DTA
+  Wealth/IAWI41FL.DTA
+```
+
+## 2. One-step download and build inside your IDE
+
+Install the optional build/download helpers once:
+
+```{r}
+install.packages(c("rdhs", "httr", "getPass", "haven", "arrow"))
+```
+
+Then run `nfhs2_setup()` (all five packages `nfhs1` through `nfhs5` share one
+DHS login file so you enter your credentials only once):
+
+```{r}
+library(nfhs2)
+
+nfhs2_setup(
+  dta_dir    = "~/data/nfhs2_dta",
+  output_dir = "~/data/nfhs2"
+)
+
+# Verify built tables, row counts, and sizes
+nfhs2_status("~/data/nfhs2")
+```
+
+Or build from DTA files you downloaded manually (any subfolder or flat layout):
+
+```{r}
+nfhs2_build(dta_root = "~/data/NFHS2", output_dir = "~/data/nfhs2")
+```
+
+## 3. Download the official public questionnaires and India Fact Sheet (no DHS login needed)
+
+```{r}
+nfhs2_questionnaire_urls()
+nfhs2_download_questionnaires("~/docs/nfhs2")
+nfhs2_download_factsheet("~/docs/nfhs2")
+```
+
+Or run the bundled standalone script to save the official fact sheet PDF:
+
+```sh
+Rscript inst/scripts/download_factsheet.R data-raw/factsheet
+```
+
+## 4. Command-line interface
+
+```{r}
+nfhs2_install_cli("~/.local/bin")
+```
+
+```sh
+nfhs2 setup ~/data/nfhs2_dta ~/data/nfhs2
+nfhs2 status ~/data/nfhs2
+nfhs2 questionnaires ~/docs/nfhs2
+nfhs2 factsheet ~/docs/nfhs2
+```

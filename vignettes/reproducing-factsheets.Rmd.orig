@@ -1,0 +1,159 @@
+---
+title: "Reproduce the NFHS-2 Fact Sheet"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Reproduce the NFHS-2 Fact Sheet}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+  fig.path = "images/reproducing-factsheets-",
+  collapse = TRUE,
+  comment = "#>",
+  fig.width = 7,
+  fig.height = 4.5,
+  dpi = 150,
+  out.width = "100%",
+  message = FALSE,
+  warning = FALSE
+)
+options(survey.lonely.psu = "adjust", cli.num_colors = 1)
+```
+
+This vignette shows how to download the official **NFHS-2 (1998-99) India Key Findings Fact Sheet (SR81)** PDF, compute the
+key NFHS-2 (1998-99) indicators from unit-level DHS microdata with
+`nfhs2_factsheet()`, `nfhs2_fertility()`, and `nfhs2_child_mortality()`, and
+verify them against the published India figures bundled in the package.
+
+## 1. Download the official NFHS-2 Fact Sheet PDF
+
+No DHS login is required to download the official fact sheet PDF (`NFHS2_India_Key_Findings_SR81.pdf`).
+Run the bundled script from a terminal or call `nfhs2_download_factsheet()`
+directly in R:
+
+```sh
+Rscript inst/scripts/download_factsheet.R data-raw/factsheet
+```
+
+```{r}
+library(nfhs2)
+library(dplyr)
+library(ggplot2)
+
+# Downloads https://www.dhsprogram.com/pubs/pdf/SR81/SR81.pdf
+nfhs2_download_factsheet("~/docs/nfhs2")
+```
+
+## 2. Inspect the bundled published India benchmarks
+
+`nfhs2` bundles the official published India values for NFHS-2 (1998-99) in
+`inst/extdata/factsheet_published.csv` (sourced from the official DHS Program
+SR81 publication and DHS StatCompiler `IA1999DHS`):
+
+```{r}
+published <- read.csv(
+  system.file("extdata", "factsheet_published.csv", package = "nfhs2"),
+  stringsAsFactors = FALSE
+)
+head(published)
+```
+
+## 3. Compute NFHS-2 fact sheet indicators from microdata
+
+Connect to your built NFHS-2 Parquet directory (created once with
+`nfhs2_setup()` or `nfhs2_build()`) and compute all harmonized indicators in
+DuckDB:
+
+```{r}
+con <- nfhs2_connect("~/data/nfhs2")
+
+# Browse all available harmonized indicators by topic
+nfhs2_factsheet_indicators()
+
+# Compute national and state estimates (total, urban, rural) in DuckDB
+computed <- nfhs2_factsheet(con, level = "state")
+
+# Keep India national rows (v024 is NA for India)
+india_computed <- computed |>
+  filter(is.na(v024)) |>
+  select(indicator, name, topic, label, residence, value, n)
+```
+
+## 4. Inspect exact indicator rules with `nfhs2_explain()`
+
+Every indicator in `nfhs2_factsheet()` documents its source recode, survey
+weight, numerator condition, and denominator population rules. Passing `con`
+also reports how many records each rule keeps and removes:
+
+```{r}
+nfhs2_explain("contraception_modern", con)
+nfhs2_explain("stunting", con)
+nfhs2_explain("institutional_births", con)
+```
+
+## 5. Fertility and child mortality rates
+
+Total fertility rate (TFR) and child mortality rates (NNMR, IMR, U5MR) follow
+the DHS period-rate and synthetic-cohort life-table algorithms:
+
+```{r}
+fert <- nfhs2_fertility(con, by = "national") |>
+  filter(age_group == "TFR") |>
+  transmute(name = "tfr", residence = "total", value = rate)
+
+mort <- nfhs2_child_mortality(con, by = "national") |>
+  filter(measure %in% c("NNMR", "IMR", "U5MR")) |>
+  transmute(name = tolower(measure), residence = "total", value = rate)
+```
+
+## 6. Compare microdata estimates against the published fact sheet
+
+Join your computed India figures with the published reference CSV to check
+reproduction accuracy:
+
+```{r}
+all_computed <- bind_rows(
+  india_computed |> select(name, residence, value),
+  fert,
+  mort
+)
+
+compared <- published |>
+  inner_join(all_computed, by = c("name", "residence")) |>
+  mutate(
+    rounded = ifelse(name == "sex_ratio", round(value), round(value, 1)),
+    diff = round(rounded - published, 2)
+  )
+
+compared |>
+  summarise(
+    indicators_compared = n(),
+    within_0.5_pt = sum(abs(diff) <= 0.5),
+    within_1.5_pt = sum(abs(diff) <= 1.5),
+    median_abs_diff = median(abs(diff))
+  )
+
+compared |>
+  filter(name != "sex_ratio") |>
+  ggplot(aes(x = published, y = value)) +
+  geom_abline(colour = "grey60", linewidth = 0.4) +
+  geom_point(size = 2.5, colour = nfhs2_colours[["Urban"]], alpha = 0.85) +
+  labs(
+    x = "Published NFHS-2 value",
+    y = "Calculated from microdata",
+    title = "NFHS-2 (1998-99) India Fact Sheet reproduction"
+  ) +
+  theme_nfhs2()
+```
+
+## 7. Round-specific methodological notes for NFHS-2
+
+- **Ever-married women denominator**: NFHS-2 interviewed ever-married women aged 15-49.
+- **Hemoglobin / anaemia**: NFHS-2 stores raw hemoglobin in `s902` (women, g/dL x 10) and `s907` (children 6-35 months, g/dL x 10) rather than DHS-standard `v457`/`hc57`, with an anemia subsample weight (`san005`).
+- **Child anthropometry**: `children` carries NCHS z-scores (`hw5`, `hw8`, `hw11`), while WHO 2006 z-scores live in `heights_weights` (`IAHW43FL.DTA`).
+
+```{r}
+nfhs2_disconnect(con)
+```
